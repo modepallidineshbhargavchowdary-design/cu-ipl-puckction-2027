@@ -1225,12 +1225,57 @@ async function joinRoom(code,asHost){
 function act(a){if(G.isHost){hostAct(a,G.me);return;}if(!NR)return;
   NR.emit('act',a).catch(e=>toast(e&&e.code==='not_permitted'?'You are spectating. Ask the page owner for Contributor access to play.':'That didn’t reach the host. Try again.'));}
 function setNet(){const on=!!R,c=on&&R.connected();$('#net').classList.toggle('on',c);
-  $('#netTxt').textContent=!R?'Multiplayer isn’t available in this view. Solo practice still works.':c?'Multiplayer online':'Reconnecting to multiplayer…';
+  $('#netTxt').textContent=!R?'Multiplayer couldn’t connect. Check your internet and reload; solo practice still works.':c?'Multiplayer online':'Reconnecting to multiplayer…';
   $('#hostBtn').disabled=!on;$('#joinBtn').disabled=!on;}
 function renderRooms(peers){
   const list=peers.filter(p=>!p.sameTab&&p.presence&&p.presence.host&&/^[a-z0-9]{4}$/.test(p.presence.host.c));
   $('#rooms').innerHTML=list.length?list.map(p=>{const h=p.presence.host;return `<div class="room"><span><b>${esc(String(h.n||'Host').slice(0,16))}</b><small>${h.m==='mega'?'Mega':h.m==='real'?'IPL 2027':'Custom mini'} auction, room ${esc(h.c.toUpperCase())}, ${(+h.k||0)}${h.mx?' of '+(+h.mx||0):''} joined, ${h.ph==='wait'?'picking teams':h.ph==='retain'?'retentions':h.ph==='done'?'finished':'bidding'}</small></span><button class="sky" data-code="${esc(h.c)}">Join</button></div>`;}).join(''):'<p class="mute" style="margin:0">No live rooms right now.</p>';}
-(async()=>{try{R=window.claude?await window.claude.use('room'):null;}catch(e){R=null;}
+/* ---------- public multiplayer (used outside Claude, e.g. Vercel / GitHub Pages) ---------- */
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.async=true;s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
+async function mqttRoom(){
+  try{await loadScript('https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js');}catch(e){try{await loadScript('https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js');}catch(e2){return null;}}
+  if(!window.mqtt)return null;
+  const B='cuipl27/v2/',me=Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4),STALE=60000;
+  const cl=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{clientId:'cuipl_'+me,keepalive:20,reconnectPeriod:2500,connectTimeout:10000,clean:true,will:{topic:B+'gone',payload:me,qos:1,retain:false}});
+  const lobby=new Map(),rooms=new Map(),peerCbs=[],connCbs=[];let myLobby=null;
+  const pub=(t,o,ret,q)=>new Promise((res,rej)=>{if(!cl.connected){rej({code:'offline'});return;}cl.publish(B+t,o==null?'':JSON.stringify(o),{qos:q||0,retain:!!ret},e=>e?rej(e):res());});
+  const lobbyList=()=>{const now=Date.now(),out=[{peer:me,sameTab:true,presence:myLobby||{}}];lobby.forEach((v,k)=>{if(k!==me&&now-v.t<STALE)out.push({peer:k,sameTab:false,presence:v.presence});});return out;};
+  const fireLobby=()=>{const ps=lobbyList();peerCbs.forEach(f=>{try{f({peers:ps});}catch(e){}});};
+  const parse=s=>{try{return JSON.parse(s);}catch(e){return null;}};
+  cl.on('connect',()=>{cl.subscribe([B+'L/+',B+'gone'],{qos:0});if(myLobby)pub('L/'+me,{...myLobby,t:Date.now()},true,1).catch(()=>{});rooms.forEach(r=>r._resub());connCbs.forEach(f=>f());fireLobby();});
+  cl.on('close',()=>connCbs.forEach(f=>f()));
+  cl.on('message',(topic,buf)=>{if(!topic.startsWith(B))return;const t=topic.slice(B.length),s=buf.toString();
+    if(t==='gone'){if(s&&s!==me){if(lobby.delete(s)){fireLobby();}pub('L/'+s,null,true).catch(()=>{});rooms.forEach(r=>r._gone(s));}return;}
+    if(t.startsWith('L/')){const p=t.slice(2);if(p===me)return;if(!s){if(lobby.delete(p))fireLobby();return;}const o=parse(s);if(!o)return;const age=Date.now()-(o.t||0);if(age>STALE)return;lobby.set(p,{presence:o,t:Date.now()});fireLobby();return;}
+    if(t.startsWith('R/')){const a=t.split('/'),r=rooms.get(a[1]);if(r)r._msg(a[2],a[3],s);}});
+  setInterval(()=>{if(cl.connected){if(myLobby)pub('L/'+me,{...myLobby,t:Date.now()},true).catch(()=>{});rooms.forEach(r=>r._beat());}
+    const now=Date.now();let ch=false;lobby.forEach((v,k)=>{if(now-v.t>STALE){lobby.delete(k);ch=true;}});if(ch)fireLobby();rooms.forEach(r=>r._prune());},15000);
+  addEventListener('pagehide',()=>{pub('L/'+me,null,true).catch(()=>{});rooms.forEach(r=>r.leave().catch(()=>{}));});
+  return{
+    connected:()=>cl.connected,
+    presence:o=>{myLobby=o;fireLobby();return cl.connected?pub('L/'+me,{...o,t:Date.now()},true,1):Promise.resolve();},
+    onPeers:f=>{peerCbs.push(f);f({peers:lobbyList()});},
+    onConnection:f=>{connCbs.push(f);},
+    join:async name=>{if(!/^[a-z0-9-]{3,40}$/.test(name))throw{code:'bad_name'};const ps=new Map(),hs={},pcbs=[],base='R/'+name+'/';let myP={},alive=true;
+      const list=()=>[{peer:me},...[...ps.keys()].map(p=>({peer:p}))];
+      const fire=(j,l)=>{if(!j.length&&!l.length)return;const e={joined:j.map(p=>({peer:p})),left:l.map(p=>({peer:p})),peers:list()};pcbs.forEach(f=>{try{f(e);}catch(x){}});};
+      const seen=p=>{const nw=!ps.has(p);ps.set(p,Date.now());if(nw)fire([p],[]);};
+      const r={
+        _resub(){cl.subscribe([B+base+'m/+',B+base+'p/+'],{qos:1});pub(base+'p/'+me,{...myP,t:Date.now()},true,1).catch(()=>{});},
+        _beat(){pub(base+'p/'+me,{...myP,t:Date.now()},true).catch(()=>{});},
+        _prune(){const now=Date.now(),l=[];ps.forEach((t,p)=>{if(now-t>STALE){ps.delete(p);l.push(p);}});fire([],l);},
+        _gone(p){pub(base+'p/'+p,null,true).catch(()=>{});if(ps.delete(p))fire([],[p]);},
+        _msg(kind,x,s){if(!alive)return;
+          if(kind==='p'){if(x===me)return;if(!s){if(ps.delete(x))fire([],[x]);return;}const o=parse(s);if(!o||Date.now()-(o.t||0)>STALE)return;seen(x);return;}
+          if(kind==='m'){const o=parse(s);if(!o||typeof o.p!=='string'||o.p===me)return;seen(o.p);(hs[x]||[]).forEach(f=>{try{f({data:o.d,peer:o.p});}catch(e){}});}},
+        on(topic,f){(hs[topic]=hs[topic]||[]).push(f);},
+        emit(topic,d){return pub(base+'m/'+topic,{p:me,d},false,topic==='state'?0:1);},
+        onPeers(f){pcbs.push(f);},
+        peers:()=>list(),
+        presence(o){myP=o||{};return pub(base+'p/'+me,{...myP,t:Date.now()},true,1);},
+        leave(){if(!alive)return Promise.resolve();alive=false;rooms.delete(name);try{cl.unsubscribe([B+base+'m/+',B+base+'p/+']);}catch(e){}return pub(base+'p/'+me,null,true,1);}};
+      rooms.set(name,r);if(cl.connected)r._resub();return r;}};}
+(async()=>{try{R=window.claude?await window.claude.use('room'):await mqttRoom();}catch(e){R=null;}
   setNet();if(!R)return;
   R.onPeers(ch=>{const m=ch.peers.find(p=>p.sameTab);if(m)G.me=m.peer;renderRooms(ch.peers);},()=>{R=null;setNet();});
   R.onConnection(()=>setNet(),()=>{R=null;setNet();});})();

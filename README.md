@@ -18,5 +18,5 @@ An IPL 2027 auction simulator you can play in the browser: retain players, trade
 
 ## Notes
 - The whole game is a single `index.html` with no build step.
-- Live multiplayer rooms run on Claude's artifact platform; on GitHub Pages the game runs in solo practice mode against AI teams.
+- Multiplayer: host a room, share the 4-letter code, and friends join from any device. Inside Claude the game uses Claude's rooms; on the website it relays rooms through the free public MQTT broker broker.emqx.io, so anyone who knows a room code can join it.
 - Player ratings, base prices and the 2027 new-entrant list are estimates, not official data. Figures are illustrated; no real player photos or team logos are used.
