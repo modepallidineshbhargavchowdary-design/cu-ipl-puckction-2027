@@ -2,7 +2,7 @@
 
 An IPL 2027 auction simulator you can play in the browser: retain players, trade, then bid live against AI franchises.
 
-**Play it:** https://modepallidineshbhargavchowdary-design.github.io/cu-ipl-puckction-2027/
+**Play it:** https://cu-ipl-puckction-2027.vercel.app (also on GitHub Pages: https://modepallidineshbhargavchowdary-design.github.io/cu-ipl-puckction-2027/)
 
 ## Modes
 - **IPL 2027 auction (real):** real retained squads and official leftover purses, released players plus new entrants.
