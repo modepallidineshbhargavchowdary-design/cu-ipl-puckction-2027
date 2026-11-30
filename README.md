@@ -18,5 +18,6 @@ An IPL 2027 auction simulator you can play in the browser: retain players, trade
 
 ## Notes
 - The whole game is a single `index.html` with no build step.
-- Multiplayer: host a room, share the 4-letter code, and friends join from any device. Inside Claude the game uses Claude's rooms; on the website it relays rooms through the free public MQTT broker broker.emqx.io, so anyone who knows a room code can join it.
+- Multiplayer: host a room, tap **Invite friends** to share a `?room=CODE` link (or share the 4-character code), and friends join from any device. Rooms run peer-to-peer over WebRTC (PeerJS); the host's tab runs the room. Up to 10 real players per room.
+- Also includes a hand cricket knockout tournament (solo or multiplayer rooms).
 - Player ratings, base prices and the 2027 new-entrant list are estimates, not official data. Figures are illustrated; no real player photos or team logos are used.
