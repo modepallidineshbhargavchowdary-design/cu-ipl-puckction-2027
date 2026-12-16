@@ -1,4 +1,4 @@
-# CU IPL PUCKTION 2027
+# Cricket Verse 2027: Auction Game
 
 An IPL 2027 auction simulator you can play in the browser: retain players, trade, then bid live against AI franchises.
 
